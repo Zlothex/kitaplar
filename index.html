@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kitaplar</title>
+<meta name="claude:search" content="PDF kitap okuyucu. Depodaki PDF dosyalarını gerçek bir kitap gibi sayfa çevirerek okutur. Adres sonuna ?pdf=dosya.pdf eklenerek belirli bir kitap açılır. Çift sayfa, yakınlaştırma ve klavye desteği vardır. Benzer: flipbook.">
+<style>
+:root{--bg1:#2a2631;--bg2:#1b1921;--ink:#efe9dd;--muted:#a9a295;--paper:#fbf7ee;--accent:#d4a767;--btn:#3b3646}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:radial-gradient(ellipse at 50% 0%,var(--bg1),var(--bg2));color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid #ffffff14}
+.brand{font-weight:600;max-width:45vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{background:var(--btn);color:var(--ink);border:1px solid #ffffff1f;border-radius:10px;padding:8px 12px;font:inherit;font-size:14px;cursor:pointer;transition:background .15s;white-space:nowrap}
+.btn:hover:not(:disabled){background:#4a4559}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.primary{background:var(--accent);color:#2a2116;border-color:transparent;font-weight:600}
+#zoomVal{min-width:48px;text-align:center;font-size:13px;color:var(--muted)}
+#stage{flex:1;min-height:0;position:relative;overflow:auto;display:flex}
+#drop{margin:auto;max-width:540px;width:calc(100% - 48px);text-align:center;border:2px dashed #ffffff33;border-radius:18px;padding:48px 28px;background:#ffffff08}
+#drop h1{font-family:Georgia,"Times New Roman",serif;font-weight:500;font-size:28px;margin:0 0 10px}
+#drop p{color:var(--muted);margin:0 0 20px;line-height:1.55;font-size:15px}
+#drop .small{font-size:13px;margin-top:18px}
+#book{position:relative;margin:auto;flex:none;perspective:2400px}
+#spread{position:absolute;inset:0;display:flex;border-radius:3px;box-shadow:0 30px 60px -20px #000c,0 0 0 1px #0005}
+.half{position:relative;overflow:hidden;background:var(--paper);flex:none}
+.half.left{border-radius:3px 0 0 3px;box-shadow:inset -22px 0 26px -22px #0007}
+.half.right{border-radius:0 3px 3px 0;box-shadow:inset 22px 0 26px -22px #0007}
+.half canvas,.blank{display:block;width:100%;height:100%}
+.blank{background:var(--paper)}
+#spine{position:absolute;top:0;bottom:0;left:50%;width:40px;margin-left:-20px;pointer-events:none;background:linear-gradient(90deg,transparent,#0000001c 42%,#00000040 50%,#0000001c 58%,transparent)}
+.leaf{position:absolute;top:0;transform-style:preserve-3d;pointer-events:none;z-index:5}
+.face{position:absolute;inset:0;overflow:hidden;background:var(--paper);backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.face.back{transform:rotateY(180deg)}
+.face canvas,.face .blank{display:block;width:100%;height:100%}
+.shade{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
+footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;border-top:1px solid #ffffff14;flex-wrap:wrap}
+.mid{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:200px;max-width:640px}
+#pageInfo{font-size:13px;color:var(--muted)}
+#range{width:100%;accent-color:var(--accent)}
+#loading{position:absolute;inset:0;display:grid;place-items:center;background:#0007;z-index:20;font-size:15px}
+#toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#000d;padding:10px 16px;border-radius:10px;font-size:14px;z-index:30;max-width:90vw;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand" id="title">Kitaplar</div>
+  <div class="tools">
+    <label class="btn primary">PDF seç<input type="file" id="file" accept="application/pdf,.pdf" hidden></label>
+    <button class="btn" id="modeBtn">Çift sayfa</button>
+    <button class="btn" id="zoomOut" aria-label="Uzaklaştır">−</button>
+    <span id="zoomVal">100%</span>
+    <button class="btn" id="zoomIn" aria-label="Yakınlaştır">+</button>
+  </div>
+</header>
+
+<main id="stage">
+  <div id="drop">
+    <h1>Kitap seçin</h1>
+    <p>Bu sayfadaki bir kitabı açmak için adresin sonuna <b>?pdf=dosya.pdf</b> ekleyin. Ya da aşağıdan kendi PDF'nizi seçin. Seçilen dosya tarayıcınızdan çıkmaz.</p>
+    <label class="btn primary">PDF dosyası seç<input type="file" id="file2" accept="application/pdf,.pdf" hidden></label>
+    <div class="small">Ok tuşları, ekran kaydırma veya sayfa kenarlarına tıklama ile gezinin.</div>
+  </div>
+
+  <div id="book" hidden>
+    <div id="spread">
+      <div class="half left" id="leftHalf" hidden></div>
+      <div class="half right" id="rightHalf"></div>
+      <div id="spine" hidden></div>
+    </div>
+  </div>
+
+  <div id="loading" hidden>Yükleniyor…</div>
+</main>
+
+<footer>
+  <button class="btn" id="prev">‹ Önceki</button>
+  <div class="mid">
+    <span id="pageInfo">—</span>
+    <input type="range" id="range" min="1" max="1" value="1">
+  </div>
+  <button class="btn" id="next">Sonraki ›</button>
+</footer>
+
+<div id="toast" hidden></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const stage = $('stage'), book = $('book'), leftHalf = $('leftHalf'), rightHalf = $('rightHalf'), spine = $('spine');
+const drop = $('drop'), loading = $('loading'), toastEl = $('toast'), range = $('range');
+const pageInfo = $('pageInfo'), prevBtn = $('prev'), nextBtn = $('next'), modeBtn = $('modeBtn'), zoomVal = $('zoomVal');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+
+let lib = null, doc = null, N = 0, fileKey = '', p = 1;
+let dbl = innerWidth >= 900, zoom = 1, pw = 300, ph = 424, ratio = 1.414;
+let busy = false, gen = 0, openTok = 0;
+const cache = new Map(), pending = new Map();
+
+modeBtn.textContent = dbl ? 'Tek sayfa' : 'Çift sayfa';
+
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = res; s.onerror = () => rej(new Error('script'));
+    document.head.appendChild(s);
+  });
+}
+async function ensurePdfJs() {
+  if (lib) return lib;
+  const base = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  await loadScript(base + 'pdf.min.js');
+  lib = window.pdfjsLib;
+  lib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.js';
+  return lib;
+}
+
+let tt;
+function toast(msg) {
+  toastEl.textContent = msg; toastEl.hidden = false;
+  clearTimeout(tt); tt = setTimeout(() => toastEl.hidden = true, 3500);
+}
+
+function maxP() { return dbl ? (N % 2 === 0 ? N + 1 : N) : N; }
+function normalize(n) {
+  n = Math.min(N, Math.max(1, Math.round(n) || 1));
+  if (!dbl) return n;
+  if (n === 1) return 1;
+  return n % 2 ? n : n + 1;
+}
+function pagesFor(q) {
+  return dbl ? [q - 1 >= 1 ? q - 1 : 0, q <= N ? q : 0] : [0, q <= N ? q : 0];
+}
+function visiblePages() {
+  const [l, r] = pagesFor(p);
+  return [l, r].filter(x => x >= 1 && x <= N);
+}
+
+function layout() {
+  const cols = dbl ? 2 : 1;
+  const availW = stage.clientWidth - 48, availH = stage.clientHeight - 48;
+  const base = Math.max(180, Math.min(availW / cols, availH / ratio));
+  pw = Math.floor(base * zoom); ph = Math.floor(pw * ratio);
+  book.style.width = (cols * pw) + 'px';
+  book.style.height = ph + 'px';
+  for (const h of [leftHalf, rightHalf]) { h.style.width = pw + 'px'; h.style.height = ph + 'px'; }
+  leftHalf.hidden = !dbl;
+  spine.hidden = !dbl;
+}
+
+function trim() { while (cache.size > 24) cache.delete(cache.keys().next().value); }
+
+function pageCanvas(n) {
+  if (!doc || n < 1 || n > N) return Promise.resolve(null);
+  const key = gen + ':' + n;
+  if (cache.has(key)) return Promise.resolve(cache.get(key));
+  if (pending.has(key)) return pending.get(key);
+  const job = (async () => {
+    try {
+      const page = await doc.getPage(n);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const v1 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: (pw * dpr) / v1.width });
+      const c = document.createElement('canvas');
+      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      cache.set(key, c); trim();
+      return c;
+    } catch (err) {
+      console.warn(err); return null;
+    } finally {
+      pending.delete(key);
+    }
+  })();
+  pending.set(key, job);
+  return job;
+}
+
+function paperFrom(src) {
+  if (!src) { const d = document.createElement('div'); d.className = 'blank'; return d; }
+  const c = document.createElement('canvas');
+  c.width = src.width; c.height = src.height;
+  c.getContext('2d').drawImage(src, 0, 0);
+  return c;
+}
+
+function updateInfo() {
+  if (!doc) return;
+  const vis = visiblePages();
+  const label = dbl ? vis.join('–') : String(p);
+  pageInfo.textContent = `Sayfa ${label} / ${N}`;
+  range.value = vis.length ? vis[vis.length - 1] : 1;
+  const step = dbl ? 2 : 1;
+  prevBtn.disabled = p - step < 1;
+  nextBtn.disabled = p + step > maxP();
+  try { if (vis.length) localStorage.setItem(fileKey, String(vis[vis.length - 1])); } catch (_) {}
+}
+
+async function paint() {
+  const [l, r] = pagesFor(p);
+  const [cl, cr] = await Promise.all([pageCanvas(l), pageCanvas(r)]);
+  if (!doc) return;
+  leftHalf.replaceChildren(paperFrom(cl));
+  rightHalf.replaceChildren(paperFrom(cr));
+  updateInfo();
+}
+
+function refresh() { gen++; layout(); paint(); }
+
+async function flip(np, dir) {
+  const [oldL, oldR] = pagesFor(p);
+  const [newL, newR] = pagesFor(np);
+  const front = dir > 0 ? p : p - 1;
+  const back = dir > 0 ? p + 1 : np;
+  const underL = dir > 0 ? oldL : newL;
+  const underR = dir > 0 ? newR : oldR;
+
+  const [fc, bc, ulc, urc] = await Promise.all([
+    pageCanvas(front), pageCanvas(back), pageCanvas(underL), pageCanvas(underR)
+  ]);
+  leftHalf.replaceChildren(paperFrom(ulc));
+  rightHalf.replaceChildren(paperFrom(urc));
+
+  const dur = reduce.matches ? 1 : 750;
+  const leaf = document.createElement('div');
+  leaf.className = 'leaf';
+  leaf.style.width = pw + 'px';
+  leaf.style.height = ph + 'px';
+
+  const f = document.createElement('div'); f.className = 'face front';
+  f.append(paperFrom(fc), Object.assign(document.createElement('div'), { className: 'shade' }));
+  const b = document.createElement('div'); b.className = 'face back';
+  b.append(paperFrom(bc), Object.assign(document.createElement('div'), { className: 'shade' }));
+  leaf.append(f, b);
+
+  if (dir > 0) { leaf.style.left = pw + 'px'; leaf.style.transformOrigin = '0% 50%'; }
+  else { leaf.style.left = '0px'; leaf.style.transformOrigin = '100% 50%'; }
+  book.appendChild(leaf);
+
+  const end = dir > 0 ? 'rotateY(-180deg)' : 'rotateY(180deg)';
+  const anim = leaf.animate([{ transform: 'rotateY(0deg)' }, { transform: end }],
+    { duration: dur, easing: 'cubic-bezier(.45,.05,.25,1)', fill: 'forwards' });
+  f.querySelector('.shade').animate([{ opacity: 0 }, { opacity: .45 }], { duration: dur / 2, fill: 'forwards' });
+  b.querySelector('.shade').animate([{ opacity: .45 }, { opacity: 0 }], { duration: dur, fill: 'forwards' });
+  await anim.finished.catch(() => {});
+  leaf.remove();
+}
+
+async function turn(dir) {
+  if (!doc || busy) return;
+  const np = p + (dbl ? 2 : 1) * dir;
+  if (np < 1 || np > maxP()) return;
+  busy = true;
+  try {
+    if (dbl) {
+      await flip(np, dir);
+      p = np; await paint();
+    } else {
+      await rightHalf.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reduce.matches ? 1 : 160 }).finished.catch(() => {});
+      p = np; await paint();
+      rightHalf.animate([{ opacity: 0 }, { opacity: 1 }], { duration: reduce.matches ? 1 : 220 });
+    }
+  } finally {
+    busy = false;
+  }
+}
+
+function goTo(n) {
+  if (!doc || busy) return;
+  p = normalize(n); paint();
+}
+
+function zoomBy(d) {
+  if (!doc || busy) return;
+  zoom = Math.min(2.5, Math.max(0.6, +(zoom + d).toFixed(2)));
+  zoomVal.textContent = Math.round(zoom * 100) + '%';
+  refresh();
+}
+
+// Opens a PDF from an ArrayBuffer. name is used for the title and the saved position.
+async function openBuffer(name, size, buf, tok) {
+  loading.hidden = false;
+  try {
+    const L = await ensurePdfJs();
+    const d = await L.getDocument({ data: new Uint8Array(buf) }).promise;
+    if (tok !== openTok) { d.destroy(); return; }
+    if (doc) doc.destroy();
+    doc = d; N = d.numPages;
+    const first = await d.getPage(1);
+    const v = first.getViewport({ scale: 1 });
+    ratio = v.height / v.width;
+    fileKey = 'kitap-okuyucu:' + name + ':' + size;
+    let start = 1;
+    try { start = parseInt(localStorage.getItem(fileKey), 10) || 1; } catch (_) {}
+    cache.clear(); pending.clear(); gen++;
+    $('title').textContent = name;
+    range.max = N;
+    drop.hidden = true; book.hidden = false;
+    p = normalize(start);
+    layout(); await paint();
+  } catch (err) {
+    console.error(err);
+    toast('PDF açılamadı. Dosya bozuk ya da korumalı olabilir.');
+  } finally {
+    loading.hidden = true;
+  }
+}
+
+async function openFile(file) {
+  if (!file) return;
+  if (!(file.type === 'application/pdf' || /\.pdf$/i.test(file.name))) {
+    toast('Lütfen bir PDF dosyası seçin.'); return;
+  }
+  const tok = ++openTok;
+  openBuffer(file.name, file.size, await file.arrayBuffer(), tok);
+}
+
+// Opens a PDF stored next to this page (same site, so no CORS issue).
+async function openFromUrl(name) {
+  const tok = ++openTok;
+  loading.hidden = false;
+  try {
+    const res = await fetch(name);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const buf = await res.arrayBuffer();
+    await openBuffer(decodeURIComponent(name), buf.byteLength, buf, tok);
+  } catch (err) {
+    loading.hidden = true;
+    toast('Kitap bulunamadı: ' + name);
+  }
+}
+
+// Wiring
+$('file').addEventListener('change', e => { openFile(e.target.files[0]); e.target.value = ''; });
+$('file2').addEventListener('change', e => { openFile(e.target.files[0]); e.target.value = ''; });
+
+addEventListener('dragenter', e => { e.preventDefault(); drop.classList.add('over'); });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('dragleave', e => { if (!e.relatedTarget) drop.classList.remove('over'); });
+addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); openFile(e.dataTransfer.files[0]); });
+
+prevBtn.onclick = () => turn(-1);
+nextBtn.onclick = () => turn(1);
+range.addEventListener('change', () => goTo(+range.value));
+$('zoomIn').onclick = () => zoomBy(.15);
+$('zoomOut').onclick = () => zoomBy(-.15);
+
+modeBtn.onclick = () => {
+  if (busy) return;
+  const cur = visiblePages().slice(-1)[0] || p;
+  dbl = !dbl;
+  modeBtn.textContent = dbl ? 'Tek sayfa' : 'Çift sayfa';
+  if (doc) { p = normalize(cur); refresh(); }
+};
+
+let px = 0, py = 0;
+book.addEventListener('pointerdown', e => { px = e.clientX; py = e.clientY; });
+book.addEventListener('pointerup', e => {
+  const dx = e.clientX - px, dy = e.clientY - py;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { turn(dx < 0 ? 1 : -1); return; }
+  if (Math.abs(dx) < 10 && Math.abs(dy) < 10) {
+    const r = book.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width;
+    if (dbl) turn(x < 0.5 ? -1 : 1);
+    else turn(x < 0.3 ? -1 : 1);
+  }
+});
+
+addEventListener('keydown', e => {
+  if (!doc || e.target.closest?.('input,textarea,select')) return;
+  if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); turn(1); }
+  else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); turn(-1); }
+  else if (e.key === 'Home') { e.preventDefault(); goTo(1); }
+  else if (e.key === 'End') { e.preventDefault(); goTo(N); }
+  else if (e.key === '+' || e.key === '=') zoomBy(.15);
+  else if (e.key === '-') zoomBy(-.15);
+});
+
+let rt;
+addEventListener('resize', () => {
+  if (!doc) return;
+  clearTimeout(rt); rt = setTimeout(() => { if (!busy) refresh(); }, 200);
+});
+
+// Auto-open a book from ?pdf=file.pdf
+const wanted = new URLSearchParams(location.search).get('pdf');
+if (wanted && /^[\w\-. ]+\.pdf$/i.test(wanted)) openFromUrl(wanted);
+</script>
+</body>
+</html>
