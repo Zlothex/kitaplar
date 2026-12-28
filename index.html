@@ -20,7 +20,13 @@ header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:s
 .btn.primary{background:var(--accent);color:#2a2116;border-color:transparent;font-weight:600}
 #zoomVal{min-width:48px;text-align:center;font-size:13px;color:var(--muted)}
 #stage{flex:1;min-height:0;position:relative;overflow:auto;display:flex}
-#drop{margin:auto;max-width:540px;width:calc(100% - 48px);text-align:center;border:2px dashed #ffffff33;border-radius:18px;padding:48px 28px;background:#ffffff08}
+#drop{margin:auto;max-width:980px;width:calc(100% - 48px);text-align:center;border:2px dashed #ffffff33;border-radius:18px;padding:40px 28px;background:#ffffff08}
+#shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:26px;margin:28px 0 8px}
+.card{display:block;text-decoration:none;color:var(--ink);border-radius:12px;padding:10px;transition:transform .15s,background .15s}
+.card:hover{transform:translateY(-4px);background:#ffffff0d}
+.cover{aspect-ratio:1/1.414;background:var(--paper);border-radius:4px;box-shadow:0 14px 28px -10px #000c;overflow:hidden;display:grid;place-items:center;color:#777}
+.cover canvas{width:100%;height:100%;display:block}
+.ct{margin-top:12px;font-size:15px;line-height:1.35;font-weight:600}
 #drop h1{font-family:Georgia,"Times New Roman",serif;font-weight:500;font-size:28px;margin:0 0 10px}
 #drop p{color:var(--muted);margin:0 0 20px;line-height:1.55;font-size:15px}
 #drop .small{font-size:13px;margin-top:18px}
@@ -59,10 +65,11 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
 
 <main id="stage">
   <div id="drop">
-    <h1>Kitap seçin</h1>
-    <p>Bu sayfadaki bir kitabı açmak için adresin sonuna <b>?pdf=dosya.pdf</b> ekleyin. Ya da aşağıdan kendi PDF'nizi seçin. Seçilen dosya tarayıcınızdan çıkmaz.</p>
-    <label class="btn primary">PDF dosyası seç<input type="file" id="file2" accept="application/pdf,.pdf" hidden></label>
-    <div class="small">Ok tuşları, ekran kaydırma veya sayfa kenarlarına tıklama ile gezinin.</div>
+    <h1>Kitaplar</h1>
+    <p>Bir kitap seçin ya da kendi PDF'nizi açın. Ok tuşları, ekran kaydırma veya sayfa kenarlarına tıklama ile gezinebilirsiniz.</p>
+    <div id="shelf"></div>
+    <label class="btn primary" style="margin-top:18px">Kendi PDF'imi aç<input type="file" id="file2" accept="application/pdf,.pdf" hidden></label>
+    <div class="small">Kendi seçtiğiniz dosya tarayıcınızdan çıkmaz.</div>
   </div>
 
   <div id="book" hidden>
@@ -384,9 +391,46 @@ addEventListener('resize', () => {
   clearTimeout(rt); rt = setTimeout(() => { if (!busy) refresh(); }, 200);
 });
 
-// Auto-open a book from ?pdf=file.pdf
+// Bookshelf: add a title here for each PDF stored in this repository.
+const CATALOG = [
+  { file: 'yetiskinler-namaz-rehberi.pdf', title: 'Yetişkinler İçin En Kolay Namaz Rehberi' },
+  { file: 'cocuklar-namaz-rehberi.pdf', title: 'Çocuklar İçin Kolay Namaz Rehberi' }
+];
+
+async function drawCover(canvas, file) {
+  const L = await ensurePdfJs();
+  const d = await L.getDocument(file).promise;
+  const pg = await d.getPage(1);
+  const v1 = pg.getViewport({ scale: 1 });
+  const vp = pg.getViewport({ scale: 360 / v1.width });
+  canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
+  await pg.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+  d.destroy();
+}
+
+function renderShelf() {
+  const shelf = $('shelf');
+  for (const item of CATALOG) {
+    const a = document.createElement('a');
+    a.className = 'card';
+    a.href = '?pdf=' + encodeURIComponent(item.file);
+    const cover = document.createElement('div');
+    cover.className = 'cover';
+    const cv = document.createElement('canvas');
+    cover.appendChild(cv);
+    const t = document.createElement('div');
+    t.className = 'ct';
+    t.textContent = item.title;
+    a.append(cover, t);
+    shelf.appendChild(a);
+    drawCover(cv, item.file).catch(() => cover.textContent = 'Kapak yüklenemedi');
+  }
+}
+
+// Auto-open a book from ?pdf=file.pdf, otherwise show the bookshelf
 const wanted = new URLSearchParams(location.search).get('pdf');
 if (wanted && /^[\w\-. ]+\.pdf$/i.test(wanted)) openFromUrl(wanted);
+else renderShelf();
 </script>
 </body>
 </html>
